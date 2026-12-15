@@ -426,8 +426,11 @@ grep -q 'text="Reading Goals"' "$OUT/home-after.xml" || fail "Home doesn't show 
 echo "  goals: $(grep -oE 'text="[^"]*(min to go|Goal met|minutes today|streak|this year)[^"]*"' "$OUT/home-after.xml" | tr '\n' ' ')"
 echo "PASS: Home offers to continue"
 
-if adb logcat -d | grep -q "FATAL EXCEPTION"; then
-  adb logcat -d > "$OUT/logcat.txt"
+# Only Folio's own crashes count. Android names the process on the line after a crash's
+# "FATAL EXCEPTION"; the test's own screen reader (UiAutomation) can crash too, and isn't Folio.
+adb logcat -d > "$OUT/logcat.txt"
+if grep -A1 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep -q "Process: $PKG"; then
   fail "the app crashed (see logcat.txt)"
 fi
+grep -q "FATAL EXCEPTION" "$OUT/logcat.txt" && echo "WARNING: something other than Folio crashed: $(grep -A1 'FATAL EXCEPTION' "$OUT/logcat.txt" | grep -oE 'FATAL EXCEPTION: [^ ]+' | sort -u | tr '\n' ' ')"
 echo "ALL SMOKE TESTS PASSED"
