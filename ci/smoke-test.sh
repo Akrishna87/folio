@@ -102,10 +102,16 @@ hide_keyboard() { if adb shell dumpsys input_method | grep -q "mInputShown=true"
 # For the log: what Wikisource's search and export answer from here (it rate-limits busy addresses).
 echo "--- Wikisource"
 curl -s -G --max-time 20 -A "Folio/1.0 (Android app; https://github.com/Akrishna87/folio)" "https://en.wikisource.org/w/api.php" \
-  --data-urlencode action=query --data-urlencode list=search --data-urlencode format=json --data-urlencode formatversion=2 \
-  --data-urlencode srnamespace=0 --data-urlencode srprop=snippet --data-urlencode srlimit=5 \
-  --data-urlencode "srsearch=dickens incategory:Ready_for_export" > "$OUT/wikisource.json" || true
-python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); [print("  ", r["title"], "|", r["snippet"][:80]) for r in d["query"]["search"]]' "$OUT/wikisource.json" \
+  --data-urlencode action=query --data-urlencode format=json --data-urlencode formatversion=2 --data-urlencode generator=search \
+  --data-urlencode gsrnamespace=0 --data-urlencode gsrlimit=8 --data-urlencode "gsrsearch=dickens incategory:Ready_for_export" \
+  --data-urlencode prop=revisions --data-urlencode rvprop=content --data-urlencode rvslots=main > "$OUT/wikisource.json" || true
+python3 -c '
+import json,re,sys
+d=json.load(open(sys.argv[1]))
+for p in sorted(d["query"]["pages"], key=lambda p: p.get("index", 0)):
+    w=p["revisions"][0]["slots"]["main"]["content"]
+    a=re.search(r"\|\s*author\s*=\s*([^\n]*)", w)
+    print("  ", p["title"], "| author:", a.group(1).strip() if a else "?")' "$OUT/wikisource.json" \
   || echo "  (no answer: $(head -c 120 "$OUT/wikisource.json"))"
 echo "  export: $(curl -s -o /dev/null -w '%{http_code} %{size_download} bytes %{time_total}s' --max-time 120 'https://ws-export.wmcloud.org/?format=epub-3&lang=en&page=A_Christmas_Carol_(Dickens,_1843)' || true)"
 

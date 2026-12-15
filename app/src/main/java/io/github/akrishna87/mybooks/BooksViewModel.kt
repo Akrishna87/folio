@@ -528,7 +528,7 @@ class BooksViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     // Illustrated editions can be huge; past LARGE_EPUB, get the text-only one instead.
                     val textOnly = Catalog.textOnlyEpub(url)
-                    val gotIllustrated = Http.download(url, file, accept = { size ->
+                    val gotIllustrated = Http.download(Catalog.ebookFileUrl(full, url), file, accept = { size ->
                         val ok = textOnly == null || size <= LARGE_EPUB
                         if (!ok) skippedBytes = size
                         ok

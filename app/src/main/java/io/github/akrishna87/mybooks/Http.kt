@@ -100,6 +100,16 @@ object Http {
             part.delete()
             throw IOException("The download was empty")
         }
+        // EPUBs are zip files. A web page instead (a library changing its download links, say)
+        // would otherwise only fail later, as "this book couldn't be opened".
+        if (dest.name.endsWith(".epub")) {
+            val magic = ByteArray(2)
+            val n = java.io.FileInputStream(part).use { it.read(magic) }
+            if (n < 2 || magic[0] != 'P'.code.toByte() || magic[1] != 'K'.code.toByte()) {
+                part.delete()
+                throw IOException("The library sent a web page instead of the ebook")
+            }
+        }
         if (!part.renameTo(dest)) {
             part.delete()
             throw IOException("Couldn't save the book")

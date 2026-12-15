@@ -47,6 +47,15 @@ object StandardEbooks {
         return ResultPage(books, hasMore = books.size >= PAGE_SIZE)
     }
 
+    private val REFRESH = Regex("<meta[^>]*http-equiv=\"refresh\"[^>]*content=\"\\d+;\\s*url=([^\"]+)\"", RegexOption.IGNORE_CASE)
+
+    /**
+     * A download link now answers with a "Your download has started" page, which sends the
+     * browser on to the file with a one-time token. The file's address from that page, or null.
+     */
+    fun fileFromDownloadPage(html: String): String? =
+        REFRESH.find(html)?.groupValues?.get(1)?.let { decodeEntities(it) }?.let { if (it.startsWith("/")) SITE + it else it }
+
     private val DESCRIPTION = Regex("<meta content=\"([^\"]*)\" name=\"description\"")
     private val PREFIX = Regex("^Free epub ebook download of the Standard Ebooks edition of [^:]*:\\s*")
 

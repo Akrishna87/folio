@@ -130,7 +130,7 @@ object Catalog {
             }
         },
         suspend {
-            withContext(Dispatchers.IO) { cached("ws|$query|$page") { Wikisource.parseSearch(Http.get(Wikisource.searchUrl(query, page), 12_000)) } }
+            withContext(Dispatchers.IO) { cached("ws|$query|$page") { Wikisource.parseSearch(Http.get(Wikisource.searchUrl(query, page), 12_000), query) } }
         },
     )
 
@@ -168,6 +168,13 @@ object Catalog {
     }
 
     fun textOnlyEpub(url: String): String? = Gutenberg.textOnlyEpub(url)
+
+    /**
+     * Where to download [book]'s EPUB from right now. Standard Ebooks hands out a one-time link on
+     * a "Your download has started" page; everything else downloads from its file address.
+     */
+    fun ebookFileUrl(book: Book, url: String): String =
+        if (book.source == Source.STANDARD_EBOOKS) StandardEbooks.fileFromDownloadPage(Http.get(url, 20_000)) ?: url else url
 
     /** Fills in what a search result is missing (its summary). */
     suspend fun ebookDetails(book: Book): Book? = withContext(Dispatchers.IO) {
