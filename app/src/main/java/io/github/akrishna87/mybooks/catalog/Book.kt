@@ -10,10 +10,11 @@ enum class Source(val label: String, val licence: String) {
     LIBRIVOX("LibriVox", "Public domain recording, free to download and share"),
     GUTENBERG("Project Gutenberg", "Public domain in the USA, free to download"),
     STANDARD_EBOOKS("Standard Ebooks", "Public domain in the USA, proofread and free to download (CC0)"),
+    WIKISOURCE("Wikisource", "Public domain, transcribed and proofread by volunteers, free to download"),
 }
 
 data class Book(
-    /** "librivox:<Internet Archive identifier>", "gutenberg:<ebook number>" or "standardebooks:<author/title>". */
+    /** "librivox:<Internet Archive identifier>", "gutenberg:<ebook number>", "standardebooks:<author/title>" or "wikisource:<page>". */
     val id: String,
     val kind: Kind,
     val source: Source,

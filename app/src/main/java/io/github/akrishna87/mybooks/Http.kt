@@ -68,8 +68,9 @@ object Http {
         try {
             while (true) {
                 val done = part.length()
-                // A stalled connection gives up after 30 s instead of spinning for minutes.
-                val c = open(url, 30_000, fromByte = done)
+                // A stalled connection gives up after 30 s instead of spinning for minutes. Wikisource
+                // builds each EPUB when asked, so a long book can take a while to start.
+                val c = open(url, if (URL(url).host == "ws-export.wmcloud.org") 150_000 else 30_000, fromByte = done)
                 try {
                     val resumed = done > 0 && c.responseCode == HttpURLConnection.HTTP_PARTIAL
                     if (done == 0L) {
@@ -98,6 +99,16 @@ object Http {
         if (part.length() == 0L) {
             part.delete()
             throw IOException("The download was empty")
+        }
+        // EPUBs are zip files. A web page instead (a library changing its download links, say)
+        // would otherwise only fail later, as "this book couldn't be opened".
+        if (dest.name.endsWith(".epub")) {
+            val magic = ByteArray(2)
+            val n = java.io.FileInputStream(part).use { it.read(magic) }
+            if (n < 2 || magic[0] != 'P'.code.toByte() || magic[1] != 'K'.code.toByte()) {
+                part.delete()
+                throw IOException("The library sent a web page instead of the ebook")
+            }
         }
         if (!part.renameTo(dest)) {
             part.delete()

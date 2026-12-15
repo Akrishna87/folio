@@ -9,6 +9,7 @@ import io.github.akrishna87.mybooks.catalog.Query
 import io.github.akrishna87.mybooks.catalog.ResultPage
 import io.github.akrishna87.mybooks.catalog.Source
 import io.github.akrishna87.mybooks.catalog.StandardEbooks
+import io.github.akrishna87.mybooks.catalog.Wikisource
 import io.github.akrishna87.mybooks.catalog.mergeEbooks
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -76,21 +77,62 @@ object Catalog {
         return (both.firstOrNull { it.isSuccess } ?: winner).getOrThrow()
     }
 
+    // ----- Recent searches -----
+    //
+    // Going back to a search you just made (or paging back and forth) shouldn't ask the libraries
+    // again. Results are kept for a while in memory; nothing is written to disk.
+
+    private const val CACHE_MS = 10 * 60_000L
+    private const val CACHE_SIZE = 60
+    private val cache = object : LinkedHashMap<String, Pair<Long, ResultPage>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, ResultPage>>) = size > CACHE_SIZE
+    }
+
+    private suspend fun cached(key: String, fetch: suspend () -> ResultPage): ResultPage {
+        synchronized(cache) {
+            cache[key]?.let { (at, page) -> if (System.currentTimeMillis() - at < CACHE_MS) return page }
+        }
+        val page = fetch()
+        synchronized(cache) { cache[key] = System.currentTimeMillis() to page }
+        return page
+    }
+
     suspend fun search(kind: Kind, query: Query, page: Int): ResultPage = withContext(Dispatchers.IO) {
         when (kind) {
-            Kind.AUDIOBOOK -> LibriVox.parseSearch(Http.get(LibriVox.searchUrl(query, page)), page)
-            Kind.EBOOK -> bothEbookSources(
-                // Standard Ebooks searches titles and authors, not subjects.
-                standard = { if (query.isSubject) ResultPage(emptyList(), false) else StandardEbooks.parseList(Http.get(StandardEbooks.searchUrl(query, page))) },
-                gutenberg = {
+            Kind.AUDIOBOOK -> cached("librivox|$query|$page") { LibriVox.parseSearch(Http.get(LibriVox.searchUrl(query, page)), page) }
+            Kind.EBOOK -> coroutineScope {
+                val all = ebookSearches(query, page).map { async { runCatching { it() } } }.map { it.await() }
+                if (all.all { it.isFailure }) throw all.first().exceptionOrNull()!!
+                mergeEbooks(all.map { it.getOrNull() })
+            }
+        }
+    }
+
+    /**
+     * One search per ebook library, in order of preference (see [mergeEbooks]): Standard Ebooks,
+     * Project Gutenberg, Wikisource. The app runs them at once and shows each library's books as
+     * soon as they arrive, rather than waiting for the slowest.
+     */
+    fun ebookSearches(query: Query, page: Int): List<suspend () -> ResultPage> = listOf(
+        suspend {
+            // Standard Ebooks searches titles and authors, not subjects.
+            if (query.isSubject) ResultPage(emptyList(), false)
+            else withContext(Dispatchers.IO) { cached("se|$query|$page") { StandardEbooks.parseList(Http.get(StandardEbooks.searchUrl(query, page))) } }
+        },
+        suspend {
+            withContext(Dispatchers.IO) {
+                cached("pg|$query|$page") {
                     gutenberg(
                         { Gutenberg.parseGutendex(Http.get(Gutenberg.searchUrl(query, page), 12_000)) },
                         { Gutenberg.parseOpds(Http.get(Gutenberg.opdsSearchUrl(query, page))) },
                     )
-                },
-            )
-        }
-    }
+                }
+            }
+        },
+        suspend {
+            withContext(Dispatchers.IO) { cached("ws|$query|$page") { Wikisource.parseSearch(Http.get(Wikisource.searchUrl(query, page), 12_000), query) } }
+        },
+    )
 
     suspend fun popular(kind: Kind): List<Book> = withContext(Dispatchers.IO) {
         when (kind) {
@@ -126,6 +168,13 @@ object Catalog {
     }
 
     fun textOnlyEpub(url: String): String? = Gutenberg.textOnlyEpub(url)
+
+    /**
+     * Where to download [book]'s EPUB from right now. Standard Ebooks hands out a one-time link on
+     * a "Your download has started" page; everything else downloads from its file address.
+     */
+    fun ebookFileUrl(book: Book, url: String): String =
+        if (book.source == Source.STANDARD_EBOOKS) StandardEbooks.fileFromDownloadPage(Http.get(url, 20_000)) ?: url else url
 
     /** Fills in what a search result is missing (its summary). */
     suspend fun ebookDetails(book: Book): Book? = withContext(Dispatchers.IO) {

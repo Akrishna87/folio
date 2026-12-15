@@ -21,6 +21,8 @@ import io.github.akrishna87.mybooks.catalog.AudioDetails
 import io.github.akrishna87.mybooks.catalog.Book
 import io.github.akrishna87.mybooks.catalog.Kind
 import io.github.akrishna87.mybooks.catalog.Query
+import io.github.akrishna87.mybooks.catalog.ResultPage
+import io.github.akrishna87.mybooks.catalog.mergeEbooks
 import io.github.akrishna87.mybooks.catalog.formatBytes
 import io.github.akrishna87.mybooks.epub.PageTurn
 import io.github.akrishna87.mybooks.epub.ReaderFont
@@ -189,6 +191,7 @@ class BooksViewModel(app: Application) : AndroidViewModel(app) {
     private fun load(kind: Kind, q: Query, page: Int) {
         searchJobs[kind]?.cancel()
         setResults(kind, results(kind).copy(loading = true, error = null))
+        if (kind == Kind.EBOOK) return loadEbooks(q, page)
         searchJobs[kind] = viewModelScope.launch {
             try {
                 val found = Catalog.search(kind, q, page)
@@ -200,6 +203,44 @@ class BooksViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: Exception) {
                 if (activeQuery == q) setResults(kind, results(kind).copy(loading = false, error = friendlyError(e)))
+            }
+        }
+    }
+
+    /**
+     * Asks every ebook library at once and shows each one's books as soon as they arrive, merged
+     * in order of preference, instead of waiting for the slowest library.
+     */
+    private fun loadEbooks(q: Query, page: Int) {
+        val before = ebookResults.books
+        val known = before.mapTo(HashSet()) { it.id }
+        val searches = Catalog.ebookSearches(q, page)
+        val pages = arrayOfNulls<ResultPage>(searches.size)
+        var failures = 0
+        var firstError: Exception? = null
+        searchJobs[Kind.EBOOK] = viewModelScope.launch {
+            searches.forEachIndexed { i, search ->
+                launch {
+                    try {
+                        pages[i] = search()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failures++
+                        if (firstError == null) firstError = e
+                    }
+                    if (activeQuery != q) return@launch
+                    val merged = mergeEbooks(pages.toList())
+                    val done = pages.count { it != null } + failures == searches.size
+                    ebookResults = Results(
+                        before + merged.books.filter { it.id !in known },
+                        page,
+                        merged.hasMore,
+                        loading = !done,
+                        // Only an error when no library answered at all.
+                        error = if (done && failures == searches.size) friendlyError(firstError!!) else null,
+                    )
+                }
             }
         }
     }
@@ -487,7 +528,7 @@ class BooksViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     // Illustrated editions can be huge; past LARGE_EPUB, get the text-only one instead.
                     val textOnly = Catalog.textOnlyEpub(url)
-                    val gotIllustrated = Http.download(url, file, accept = { size ->
+                    val gotIllustrated = Http.download(Catalog.ebookFileUrl(full, url), file, accept = { size ->
                         val ok = textOnly == null || size <= LARGE_EPUB
                         if (!ok) skippedBytes = size
                         ok

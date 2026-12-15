@@ -47,6 +47,15 @@ object StandardEbooks {
         return ResultPage(books, hasMore = books.size >= PAGE_SIZE)
     }
 
+    private val REFRESH = Regex("<meta[^>]*http-equiv=\"refresh\"[^>]*content=\"\\d+;\\s*url=([^\"]+)\"", RegexOption.IGNORE_CASE)
+
+    /**
+     * A download link now answers with a "Your download has started" page, which sends the
+     * browser on to the file with a one-time token. The file's address from that page, or null.
+     */
+    fun fileFromDownloadPage(html: String): String? =
+        REFRESH.find(html)?.groupValues?.get(1)?.let { decodeEntities(it) }?.let { if (it.startsWith("/")) SITE + it else it }
+
     private val DESCRIPTION = Regex("<meta content=\"([^\"]*)\" name=\"description\"")
     private val PREFIX = Regex("^Free epub ebook download of the Standard Ebooks edition of [^:]*:\\s*")
 
@@ -55,16 +64,31 @@ object StandardEbooks {
         DESCRIPTION.find(html)?.groupValues?.get(1)?.let { decodeEntities(it).replace(PREFIX, "").trim() }.orEmpty()
 }
 
-/** "The Count of Monte Cristo" and "Count of Monte Cristo, The" match; so do "Jane Austen" and "Austen, Jane". */
+/**
+ * "The Count of Monte Cristo" and "Count of Monte Cristo, The" match; so do "Jane Austen" and
+ * "Austen, Jane", and "Pride and Prejudice (1817)" and "Pride and Prejudice".
+ */
 private fun matchKey(b: Book): String {
     fun norm(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N} ]"), " ").split(Regex("\\s+")).filter { it.isNotEmpty() && it !in setOf("the", "a", "an") }.sorted().joinToString(" ")
-    return norm(b.title.substringBefore(';').substringBefore(':')) + "|" + norm(b.author.substringBefore(',').substringBefore(" and "))
+    val title = b.title.substringBefore(';').substringBefore(':').replace(Regex("\\([^)]*\\)"), "")
+    return norm(title) + "|" + norm(b.author.substringBefore(',').substringBefore(" and "))
 }
 
-/** Standard Ebooks' results first, then Gutenberg's, without the books Standard Ebooks already gave. */
-fun mergeEbooks(standard: ResultPage?, gutenberg: ResultPage?): ResultPage {
-    val first = standard?.books.orEmpty()
-    val seen = first.map(::matchKey).toSet()
-    val rest = gutenberg?.books.orEmpty().filter { matchKey(it) !in seen }
-    return ResultPage(first + rest, hasMore = (standard?.hasMore ?: false) || (gutenberg?.hasMore ?: false))
+/**
+ * Several libraries' results as one list, best editions first: [pages] are in order of
+ * preference (Standard Ebooks, then Project Gutenberg, then Wikisource), and a book an earlier
+ * library already gave is left out of the later ones. A library that failed or hasn't answered
+ * yet is null.
+ */
+fun mergeEbooks(pages: List<ResultPage?>): ResultPage {
+    val seen = HashSet<String>()
+    val books = ArrayList<Book>()
+    for (page in pages) {
+        val fresh = page?.books.orEmpty().filter { matchKey(it) !in seen }
+        books += fresh
+        page?.books?.forEach { seen += matchKey(it) }
+    }
+    return ResultPage(books, hasMore = pages.any { it?.hasMore == true })
 }
+
+fun mergeEbooks(standard: ResultPage?, gutenberg: ResultPage?): ResultPage = mergeEbooks(listOf(standard, gutenberg))
