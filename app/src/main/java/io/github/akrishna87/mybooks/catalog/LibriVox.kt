@@ -15,9 +15,12 @@ object LibriVox {
 
     private val FIELDS = listOf("identifier", "title", "creator", "description", "downloads", "language")
 
-    fun searchUrl(query: Query, page: Int): String = advancedSearch(clauseFor(query), page)
+    fun searchUrl(query: Query, page: Int, collection: String = COLLECTION): String = advancedSearch(clauseFor(query), page, collection)
 
-    fun popularUrl(page: Int): String = advancedSearch(null, page)
+    fun popularUrl(page: Int, collection: String = COLLECTION): String = advancedSearch(null, page, collection)
+
+    /** LibriVox's recordings on the Internet Archive. */
+    const val COLLECTION = "librivoxaudio"
 
     fun metadataUrl(identifier: String) = "$ARCHIVE/metadata/${urlEncode(identifier)}"
 
@@ -27,8 +30,8 @@ object LibriVox {
 
     fun fileUrl(identifier: String, name: String) = "$ARCHIVE/download/${urlEncode(identifier)}/${encodePath(name)}"
 
-    private fun advancedSearch(clause: String?, page: Int): String {
-        val q = "collection:(librivoxaudio) AND mediatype:(audio)" + (clause?.let { " AND $it" } ?: "")
+    private fun advancedSearch(clause: String?, page: Int, collection: String): String {
+        val q = "collection:($collection) AND mediatype:(audio)" + (clause?.let { " AND $it" } ?: "")
         val fields = FIELDS.joinToString("") { "&fl%5B%5D=$it" }
         return "$ARCHIVE/advancedsearch.php?q=${urlEncode(q)}$fields" +
             "&sort%5B%5D=${urlEncode("downloads desc")}&rows=$PAGE_SIZE&page=$page&output=json"
@@ -50,7 +53,7 @@ object LibriVox {
         return if (query.isSubject) "(subject:($all) OR description:($all))" else "(title:($all) OR creator:($all))"
     }
 
-    fun parseSearch(json: String, page: Int): ResultPage {
+    fun parseSearch(json: String, page: Int, source: Source = Source.LIBRIVOX): ResultPage {
         val response = JSONObject(json).optJSONObject("response") ?: return ResultPage(emptyList(), false)
         val docs = response.optJSONArray("docs") ?: JSONArray()
         val books = ArrayList<Book>()
@@ -59,11 +62,11 @@ object LibriVox {
             val id = d.optString("identifier")
             if (id.isEmpty()) continue
             books += Book(
-                id = "librivox:$id",
+                id = "${source.idPrefix}:$id",
                 kind = Kind.AUDIOBOOK,
-                source = Source.LIBRIVOX,
+                source = source,
                 title = cleanTitle(firstString(d, "title")).ifEmpty { id },
-                author = joinStrings(d, "creator").ifEmpty { "Unknown author" },
+                author = creatorName(joinStrings(d, "creator")).ifEmpty { "Unknown author" },
                 coverUrl = coverUrl(id),
                 description = htmlToText(firstString(d, "description")),
                 language = languageName(firstString(d, "language")).takeIf { it.isNotEmpty() } ?: "",
@@ -146,4 +149,10 @@ object LibriVox {
 
     /** Drops "(LibriVox)" style tags from titles. */
     private fun cleanTitle(t: String) = t.replace(Regex("\\s*\\((?i:librivox)\\)\\s*"), " ").trim()
+}
+
+/** "Collins, Wilkie, 1824-1889" → "Wilkie Collins"; names already written that way stay as they are. */
+fun creatorName(raw: String): String {
+    val noDates = raw.replace(Regex(",?\\s*(?:\\d{1,4}\\??\\s*-\\s*(?:\\d{1,4}\\??)?|-\\s*\\d{1,4}\\??)\\s*$"), "").trim()
+    return if (noDates.count { it == ',' } == 1) flipName(noDates) else noDates
 }

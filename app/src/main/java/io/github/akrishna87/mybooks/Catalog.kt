@@ -77,6 +77,24 @@ object Catalog {
         return (both.firstOrNull { it.isSuccess } ?: winner).getOrThrow()
     }
 
+    /** Project Gutenberg's audiobooks (read by a computer voice) on the Internet Archive. */
+    private const val GUTENBERG_AUDIO = "gutenberg-audiobooks"
+
+    /**
+     * Asks LibriVox and Project Gutenberg's audiobook collection at once: LibriVox's recordings
+     * (read by people) first, then Gutenberg's computer-read ones. One failing doesn't hide the other.
+     */
+    private suspend fun audioFromBoth(librivox: suspend () -> ResultPage, gutenberg: suspend () -> ResultPage): ResultPage = coroutineScope {
+        val a = async { runCatching { librivox() } }
+        val b = async { runCatching { gutenberg() } }
+        val lv = a.await()
+        val pg = b.await()
+        if (lv.isFailure && pg.isFailure) throw lv.exceptionOrNull()!!
+        val first = lv.getOrNull()
+        val second = pg.getOrNull()
+        ResultPage(first?.books.orEmpty() + second?.books.orEmpty(), hasMore = first?.hasMore == true || second?.hasMore == true)
+    }
+
     // ----- Recent searches -----
     //
     // Going back to a search you just made (or paging back and forth) shouldn't ask the libraries
@@ -99,7 +117,14 @@ object Catalog {
 
     suspend fun search(kind: Kind, query: Query, page: Int): ResultPage = withContext(Dispatchers.IO) {
         when (kind) {
-            Kind.AUDIOBOOK -> cached("librivox|$query|$page") { LibriVox.parseSearch(Http.get(LibriVox.searchUrl(query, page)), page) }
+            Kind.AUDIOBOOK -> audioFromBoth(
+                librivox = { cached("librivox|$query|$page") { LibriVox.parseSearch(Http.get(LibriVox.searchUrl(query, page)), page) } },
+                gutenberg = {
+                    cached("pgaudio|$query|$page") {
+                        LibriVox.parseSearch(Http.get(LibriVox.searchUrl(query, page, GUTENBERG_AUDIO)), page, Source.GUTENBERG_AUDIO)
+                    }
+                },
+            )
             Kind.EBOOK -> coroutineScope {
                 val all = ebookSearches(query, page).map { async { runCatching { it() } } }.map { it.await() }
                 if (all.all { it.isFailure }) throw all.first().exceptionOrNull()!!
@@ -136,7 +161,11 @@ object Catalog {
 
     suspend fun popular(kind: Kind): List<Book> = withContext(Dispatchers.IO) {
         when (kind) {
-            Kind.AUDIOBOOK -> LibriVox.parseSearch(Http.get(LibriVox.popularUrl(1)), 1).books
+            // LibriVox's most listened-to, then a few of Project Gutenberg's computer-read ones.
+            Kind.AUDIOBOOK -> audioFromBoth(
+                librivox = { LibriVox.parseSearch(Http.get(LibriVox.popularUrl(1)), 1) },
+                gutenberg = { LibriVox.parseSearch(Http.get(LibriVox.popularUrl(1, GUTENBERG_AUDIO)), 1, Source.GUTENBERG_AUDIO).let { it.copy(books = it.books.take(8)) } },
+            ).books
             Kind.EBOOK -> bothEbookSources(
                 standard = { StandardEbooks.parseList(Http.get(StandardEbooks.popularUrl(1))) },
                 gutenberg = {

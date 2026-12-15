@@ -6,11 +6,13 @@ import org.json.JSONObject
 enum class Kind(val label: String) { AUDIOBOOK("Audiobook"), EBOOK("Ebook") }
 
 /** Where a book comes from. Only catalogs whose books are free and legal to download. */
-enum class Source(val label: String, val licence: String) {
-    LIBRIVOX("LibriVox", "Public domain recording, free to download and share"),
-    GUTENBERG("Project Gutenberg", "Public domain in the USA, free to download"),
-    STANDARD_EBOOKS("Standard Ebooks", "Public domain in the USA, proofread and free to download (CC0)"),
-    WIKISOURCE("Wikisource", "Public domain, transcribed and proofread by volunteers, free to download"),
+enum class Source(val label: String, val licence: String, val idPrefix: String) {
+    LIBRIVOX("LibriVox", "Public domain recording, free to download and share", "librivox"),
+    GUTENBERG("Project Gutenberg", "Public domain in the USA, free to download", "gutenberg"),
+    STANDARD_EBOOKS("Standard Ebooks", "Public domain in the USA, proofread and free to download (CC0)", "standardebooks"),
+    WIKISOURCE("Wikisource", "Public domain, transcribed and proofread by volunteers, free to download", "wikisource"),
+    /** Project Gutenberg's audiobooks, read by a computer voice, on the Internet Archive. */
+    GUTENBERG_AUDIO("Project Gutenberg · computer voice", "Public domain book read by a computer voice, free to download", "gutenbergaudio"),
 }
 
 data class Book(
