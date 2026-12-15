@@ -59,7 +59,7 @@ fun SearchScreen(vm: BooksViewModel) {
     LaunchedEffect(vm.query) {
         val text = vm.query.trim()
         if (text.length < 2 || vm.activeQuery?.let { it.text == text || (it.isSubject && SUBJECTS.any { s -> s.first == text }) } == true) return@LaunchedEffect
-        delay(800)
+        delay(500)
         vm.search(Query(text))
     }
 

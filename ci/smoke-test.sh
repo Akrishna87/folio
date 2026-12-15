@@ -99,6 +99,16 @@ open_reader_menu() {
 }
 hide_keyboard() { if adb shell dumpsys input_method | grep -q "mInputShown=true"; then adb shell input keyevent KEYCODE_BACK; sleep 1; fi; }
 
+# For the log: what Wikisource's search and export answer from here (it rate-limits busy addresses).
+echo "--- Wikisource"
+curl -s -G --max-time 20 -A "Folio/1.0 (Android app; https://github.com/Akrishna87/folio)" "https://en.wikisource.org/w/api.php" \
+  --data-urlencode action=query --data-urlencode list=search --data-urlencode format=json --data-urlencode formatversion=2 \
+  --data-urlencode srnamespace=0 --data-urlencode srprop=snippet --data-urlencode srlimit=5 \
+  --data-urlencode "srsearch=dickens incategory:Ready_for_export" > "$OUT/wikisource.json" || true
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); [print("  ", r["title"], "|", r["snippet"][:80]) for r in d["query"]["search"]]' "$OUT/wikisource.json" \
+  || echo "  (no answer: $(head -c 120 "$OUT/wikisource.json"))"
+echo "  export: $(curl -s -o /dev/null -w '%{http_code} %{size_download} bytes %{time_total}s' --max-time 120 'https://ws-export.wmcloud.org/?format=epub-3&lang=en&page=A_Christmas_Carol_(Dickens,_1843)' || true)"
+
 adb wait-for-device
 adb install -r "$APK"
 adb shell settings put global hide_error_dialogs 1 || true
