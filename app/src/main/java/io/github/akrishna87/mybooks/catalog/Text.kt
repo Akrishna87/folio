@@ -19,12 +19,15 @@ private val ENTITIES = mapOf(
 
 private val ENTITY = Regex("&(#[xX][0-9a-fA-F]+|#[0-9]+|[a-zA-Z][a-zA-Z0-9]*);")
 
+/** The character with this number, or null if there's no such character ("&#9999999;"). */
+fun charFrom(code: Int?): String? = code?.takeIf(Character::isValidCodePoint)?.let { String(Character.toChars(it)) }
+
 /** Decodes HTML entities in plain text. */
 fun decodeEntities(s: String): String = ENTITY.replace(s) { m ->
     val e = m.groupValues[1]
     when {
-        e.startsWith("#x") || e.startsWith("#X") -> e.substring(2).toIntOrNull(16)?.let { String(Character.toChars(it)) } ?: m.value
-        e.startsWith("#") -> e.substring(1).toIntOrNull()?.let { String(Character.toChars(it)) } ?: m.value
+        e.startsWith("#x") || e.startsWith("#X") -> charFrom(e.substring(2).toIntOrNull(16)) ?: m.value
+        e.startsWith("#") -> charFrom(e.substring(1).toIntOrNull()) ?: m.value
         else -> ENTITIES[e] ?: m.value
     }
 }

@@ -25,6 +25,12 @@ class BookSearchTest {
     }
 
     @Test
+    fun impossibleCharacterNumbersAreLeftAlone() {
+        assertEquals("a &#9999999; b &#xFFFFFFF; c", BookSearch.chapterText("<body>a &#9999999; b &#xFFFFFFF; c</body>"))
+        assertEquals("&#9999999;", io.github.akrishna87.mybooks.catalog.decodeEntities("&#9999999;"))
+    }
+
+    @Test
     fun findIgnoresCaseAndLineBreaks() {
         val text = BookSearch.chapterText(html)
         val hits = BookSearch.hits(2, text, "GOOD fortune")

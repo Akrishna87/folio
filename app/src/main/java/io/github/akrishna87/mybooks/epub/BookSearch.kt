@@ -1,5 +1,7 @@
 package io.github.akrishna87.mybooks.epub
 
+import io.github.akrishna87.mybooks.catalog.charFrom
+
 /** A match for a search: characters [start, end) of chapter [spine]'s text, with words around it. */
 data class SearchHit(val spine: Int, val start: Int, val end: Int, val before: String, val match: String, val after: String)
 
@@ -31,8 +33,8 @@ object BookSearch {
     private fun decode(s: String): String = ENTITY.replace(s) { m ->
         val e = m.groupValues[1]
         when {
-            e.startsWith("#x") || e.startsWith("#X") -> e.substring(2).toIntOrNull(16)?.let { String(Character.toChars(it)) }
-            e.startsWith("#") -> e.substring(1).toIntOrNull()?.let { String(Character.toChars(it)) }
+            e.startsWith("#x") || e.startsWith("#X") -> charFrom(e.substring(2).toIntOrNull(16))
+            e.startsWith("#") -> charFrom(e.substring(1).toIntOrNull())
             else -> NAMED[e]
         } ?: m.value
     }

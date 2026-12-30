@@ -350,6 +350,18 @@
     show(Math.round(f * (pages - 1)));
   }
 
+  // Android jumps to a #spot by scrolling the document sideways, on top of the page the body has
+  // slid to. That leaves the page number (and the saved place) wrong, so undo it: only the body moves.
+  function unscroll() {
+    var html = document.documentElement;
+    if (html.scrollLeft || html.scrollTop) { html.scrollLeft = 0; html.scrollTop = 0; }
+  }
+
+  function showHash() {
+    unscroll();
+    show(pageOf(document.getElementById(idFromHash(location.hash))));
+  }
+
   function idFromHash(hash) {
     try { return decodeURIComponent((hash || '').replace(/^#/, '')); } catch (e) { return ''; }
   }
@@ -381,7 +393,7 @@
       show(Math.round(parseFloat(start.slice(2)) * (pages - 1)));
     } else if (location.hash) {
       show(0);
-      show(pageOf(document.getElementById(idFromHash(location.hash))));
+      showHash();
     } else {
       show(0);
     }
@@ -444,6 +456,9 @@
     else if (R) R.toggleChrome();
   });
 
+  // A contents line in the chapter that's already open changes only the #spot, without a reload.
+  window.addEventListener('hashchange', function () { if (ready) showHash(); });
+  window.addEventListener('scroll', unscroll);
   window.addEventListener('resize', function () { if (ready) relayout(); });
   // Some WebViews change size without a resize event; check now and then too.
   var lastSize = '';

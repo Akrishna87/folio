@@ -79,7 +79,9 @@ import io.github.akrishna87.mybooks.epub.ReaderTheme
 import io.github.akrishna87.mybooks.epub.ZipEpubFiles
 import io.github.akrishna87.mybooks.epub.injectReader
 import io.github.akrishna87.mybooks.epub.readerCss
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -90,6 +92,9 @@ import java.io.ByteArrayInputStream
 private const val HOST = "book.local"
 private const val BASE = "https://$HOST/"
 private const val SCRIPT_PATH = "__reader/reader.js"
+
+/** Only Folio's own script runs: scripts inside a book are blocked, as is anything off the internet. */
+private const val CSP = "default-src 'self' data: blob:; style-src 'self' 'unsafe-inline' data:; script-src $BASE$SCRIPT_PATH; connect-src 'none'; form-action 'none'"
 
 private fun parseColor(hex: String) = Color(android.graphics.Color.parseColor(hex))
 
@@ -446,9 +451,17 @@ internal class ReaderController(private val context: Context, private val vm: Bo
         start = ""
     }
 
-    private fun saveMarks(m: Marks) {
+    private fun store(m: Marks) {
         marks = m
-        MarksStore.save(context, bookId, m)
+        try {
+            MarksStore.save(context, bookId, m)
+        } catch (e: java.io.IOException) {
+            vm.say("Couldn't save this. Is the phone's storage full?")
+        }
+    }
+
+    private fun saveMarks(m: Marks) {
+        store(m)
         webView?.evaluateJavascript("window.__reader && window.__reader.setBookmarks(${JSONObject.quote(m.bookmarksJs(spineIndex))})", null)
     }
 
@@ -485,8 +498,7 @@ internal class ReaderController(private val context: Context, private val vm: Bo
         val book = epub ?: return
         withSelection { start, end, text ->
             val h = Highlight(newId(), spineIndex, start, end, text, book.chapterTitle(spineIndex), System.currentTimeMillis(), color)
-            marks = marks.withHighlight(h)
-            MarksStore.save(context, bookId, marks)
+            store(marks.withHighlight(h))
             webView?.evaluateJavascript("window.__reader.mark(${h.start}, ${h.end}, ${JSONObject.quote(h.id)}, '${color.name.lowercase()}', false)", null)
             clearSelection()
             then(h.id)
@@ -497,8 +509,7 @@ internal class ReaderController(private val context: Context, private val vm: Bo
 
     /** A new colour or note for a highlight. */
     fun updateHighlight(h: Highlight) {
-        marks = marks.withHighlight(h)
-        MarksStore.save(context, bookId, marks)
+        store(marks.withHighlight(h))
         webView?.evaluateJavascript(
             "window.__reader && window.__reader.recolor(${JSONObject.quote(h.id)}, '${h.color.name.lowercase()}', ${h.note.isNotBlank()})",
             null,
@@ -506,8 +517,7 @@ internal class ReaderController(private val context: Context, private val vm: Bo
     }
 
     fun removeHighlight(id: String) {
-        marks = marks.withoutHighlight(id)
-        MarksStore.save(context, bookId, marks)
+        store(marks.withoutHighlight(id))
         webView?.evaluateJavascript("window.__reader && window.__reader.unmark(${JSONObject.quote(id)})", null)
     }
 
@@ -554,21 +564,35 @@ internal class ReaderController(private val context: Context, private val vm: Bo
         searchQuery = query
         if (query.isBlank()) {
             searchHits = emptyList()
+            searching = false
             return
         }
         searching = true
-        val found = withContext(Dispatchers.IO) {
-            val all = mutableListOf<SearchHit>()
-            for ((i, item) in book.spine.withIndex()) {
-                if (all.size >= 500) break
-                val bytes = try { files?.read(item.path) } catch (e: Exception) { null } ?: continue
-                all += BookSearch.hits(i, BookSearch.chapterText(String(bytes, Charsets.UTF_8)), query, 500 - all.size)
+        val found = try { findAll(book, query) } catch (e: CancellationException) {
+            // The panel was closed: forget this search, or reopening it would spin for ever.
+            if (searchQuery == query) {
+                searchQuery = ""
+                searchHits = emptyList()
+                searching = false
             }
-            all
+            throw e
         }
         if (searchQuery == query) {
             searchHits = found
             searching = false
+        }
+    }
+
+    private suspend fun findAll(book: Epub, query: String): List<SearchHit> {
+        return withContext(Dispatchers.IO) {
+            val all = mutableListOf<SearchHit>()
+            for ((i, item) in book.spine.withIndex()) {
+                if (all.size >= 500) break
+                ensureActive()
+                val bytes = try { files?.read(item.path) } catch (e: Exception) { null } ?: continue
+                all += BookSearch.hits(i, BookSearch.chapterText(String(bytes, Charsets.UTF_8)), query, 500 - all.size)
+            }
+            all
         }
     }
 
@@ -603,7 +627,7 @@ internal class ReaderController(private val context: Context, private val vm: Bo
     }
 
     fun intercept(url: Uri): WebResourceResponse = try {
-        serve(url)
+        serve(url).apply { responseHeaders = mapOf("Content-Security-Policy" to CSP) }
     } catch (e: Exception) {
         // A broken file in the book (or the book closing mid-load) shouldn't take the app down.
         android.util.Log.w("MyBooks", "Couldn't serve $url", e)
@@ -881,7 +905,9 @@ fun ReaderScreen(vm: BooksViewModel, bookId: String) {
                                     controller.followed(url)
                                     return false
                                 }
-                                // Links out of the book open in the browser.
+                                // Links out of the book open in the browser. Nothing else: a book has no
+                                // business opening other apps through their own link types.
+                                if (url.scheme != "https" && url.scheme != "http" && url.scheme != "mailto") return true
                                 try {
                                     ctx.startActivity(Intent(Intent.ACTION_VIEW, url))
                                 } catch (e: Exception) {
