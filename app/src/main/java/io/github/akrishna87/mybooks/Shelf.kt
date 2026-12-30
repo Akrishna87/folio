@@ -116,10 +116,13 @@ object BookFiles {
 
     fun epub(context: Context, id: String) = File(dir(context, id), "book.epub")
 
-    /** Relative to the app's external "books" folder, as Android's download manager wants it. */
-    fun chapterSubPath(id: String, index: Int) = "${safe(id)}/ch_%04d.mp3".format(index)
+    // Always 0-9: some languages write numbers with other digits, and the files would seem to vanish.
+    private fun chapterName(index: Int) = "ch_%04d.mp3".format(java.util.Locale.ROOT, index)
 
-    fun chapter(context: Context, id: String, index: Int) = File(dir(context, id), "ch_%04d.mp3".format(index))
+    /** Relative to the app's external "books" folder, as Android's download manager wants it. */
+    fun chapterSubPath(id: String, index: Int) = "${safe(id)}/${chapterName(index)}"
+
+    fun chapter(context: Context, id: String, index: Int) = File(dir(context, id), chapterName(index))
 
     fun delete(context: Context, id: String) {
         dir(context, id).deleteRecursively()

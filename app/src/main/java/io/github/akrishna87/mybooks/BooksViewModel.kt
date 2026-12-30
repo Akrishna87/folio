@@ -134,7 +134,7 @@ class BooksViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (get() !is Load.Ready) set(Load.Loading)
             try {
-                val fresh = Catalog.popular(kind)
+                val fresh = Catalog.popular(kind).distinctBy { it.id } // a repeated id would crash the list
                 if (fresh.isNotEmpty() || get() !is Load.Ready) set(Load.Ready(fresh))
                 withContext(Dispatchers.IO) { HomeCache.save(context, kind, fresh) }
             } catch (e: CancellationException) {
@@ -198,7 +198,7 @@ class BooksViewModel(app: Application) : AndroidViewModel(app) {
                 if (activeQuery != q) return@launch
                 val before = results(kind).books
                 val known = before.mapTo(HashSet()) { it.id }
-                setResults(kind, Results(before + found.books.filter { it.id !in known }, page, found.hasMore))
+                setResults(kind, Results(before + found.books.filter { known.add(it.id) }, page, found.hasMore))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -232,13 +232,14 @@ class BooksViewModel(app: Application) : AndroidViewModel(app) {
                     if (activeQuery != q) return@launch
                     val merged = mergeEbooks(pages.toList())
                     val done = pages.count { it != null } + failures == searches.size
+                    val failed = done && failures == searches.size
                     ebookResults = Results(
-                        before + merged.books.filter { it.id !in known },
-                        page,
+                        before + merged.books.filter { it.id !in known }.distinctBy { it.id },
+                        if (failed) page - 1 else page, // so Retry asks for this page again
                         merged.hasMore,
                         loading = !done,
                         // Only an error when no library answered at all.
-                        error = if (done && failures == searches.size) friendlyError(firstError!!) else null,
+                        error = if (failed) friendlyError(firstError!!) else null,
                     )
                 }
             }
@@ -311,14 +312,10 @@ class BooksViewModel(app: Application) : AndroidViewModel(app) {
         return item
     }
 
-    fun toggleShelf(book: Book) {
-        if (shelfItem(book.id) != null) {
-            removeFromShelf(book.id)
-        } else {
-            val details = (audioDetails[book.id] as? Load.Ready<AudioDetails>)?.value
-            ensureOnShelf(ebookDetails[book.id] ?: book, details)
-            say("Saved to your shelf")
-        }
+    fun saveToShelf(book: Book) {
+        val details = (audioDetails[book.id] as? Load.Ready<AudioDetails>)?.value
+        ensureOnShelf(ebookDetails[book.id] ?: book, details)
+        say("Saved to your shelf")
     }
 
     fun removeFromShelf(id: String) {
@@ -380,7 +377,7 @@ class BooksViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setDailyGoal(minutes: Int) {
-        stats = stats.copy(goalMinutes = minutes)
+        stats = StatsStore.load(context).copy(goalMinutes = minutes) // with any time the player just added
         StatsStore.save(context, stats)
         say("Daily goal: $minutes minutes")
     }
@@ -486,10 +483,13 @@ class BooksViewModel(app: Application) : AndroidViewModel(app) {
         val active = shelf.filter { it.downloadIds.isNotEmpty() }
         for (item in active) {
             val state = withContext(Dispatchers.IO) { AudioDownloads.state(context, item.downloadIds) }
-            downloads[item.id] = state
+            // Cancelled, restarted or removed while we were asking.
+            if (shelfItem(item.id)?.downloadIds != item.downloadIds) continue
+            // Files still waiting don't have a size yet; without them the bar would race ahead.
+            downloads[item.id] = state.copy(totalBytes = maxOf(state.totalBytes, item.chapters.sumOf { it.sizeBytes }))
             when {
                 state.complete -> {
-                    upsert(item.copy(downloadIds = emptyList(), downloaded = true))
+                    update(item.id) { it.copy(downloadIds = emptyList(), downloaded = true) }
                     downloads.remove(item.id)
                     say("“${item.book.title}” is downloaded")
                     if (currentBookId == item.id) shelfItem(item.id)?.let { restartQueue(it) }
@@ -731,7 +731,7 @@ class BooksViewModel(app: Application) : AndroidViewModel(app) {
             else -> 0 to 0L
         }
         // Finished books start again from the beginning.
-        if (chapter == null && index >= last && pos > 0 && item.chapters.getOrNull(last)?.let { pos >= it.durationSec * 1000 - 2_000 } == true) {
+        if (chapter == null && index >= last && pos > 0 && item.chapters.getOrNull(last)?.let { it.durationSec > 0 && pos >= it.durationSec * 1000 - 2_000 } == true) {
             index = 0; pos = 0
         }
         c.setMediaItems(audioItems(context, item), index.coerceIn(0, last), pos)

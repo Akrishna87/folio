@@ -148,7 +148,7 @@ private fun MiniPlayer(vm: BooksViewModel) {
                     Text(vm.chapterTitle, color = Color.White.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
                 }
                 IconButton(onClick = vm::seekBack) {
-                    Icon(Icons.Rounded.Replay10, "Back 10 seconds", tint = Color.White)
+                    Icon(Icons.Rounded.Replay, "Back ${vm.skipBackSec} seconds", tint = Color.White)
                 }
                 IconButton(onClick = vm::togglePlay) {
                     Icon(

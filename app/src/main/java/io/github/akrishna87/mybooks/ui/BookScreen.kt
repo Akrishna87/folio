@@ -78,7 +78,11 @@ fun BookScreen(vm: BooksViewModel, found: Book) {
                             tint = if (item?.collections?.isNotEmpty() == true) MaterialTheme.colorScheme.primary else Palette.Text,
                         )
                     }
-                    IconButton(onClick = { vm.toggleShelf(book) }) {
+                    IconButton(onClick = {
+                        // Taking a book off the shelf deletes all this for good, so ask first.
+                        if (item != null) confirm = Confirm("Remove from shelf?", "Your place in “${book.title}”, its bookmarks, highlights and notes, and any download will be deleted.", "Remove") { vm.removeFromShelf(book.id) }
+                        else vm.saveToShelf(book)
+                    }) {
                         Icon(
                             if (item != null) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                             if (item != null) "Remove from shelf" else "Save to shelf",

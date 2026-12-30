@@ -3,6 +3,7 @@ package io.github.akrishna87.mybooks
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Process
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -59,6 +60,8 @@ class PlaybackService : MediaSessionService() {
             .setSeekForwardIncrementMs(SEEK_FORWARD_MS)
             .build()
         player.setPlaybackSpeed(savedSpeed(this))
+        // A timer that ran out while the player was closed shouldn't pause the next book.
+        if (SleepTimer.until(this) in 1..System.currentTimeMillis()) SleepTimer.clear(this)
 
         val openApp = PendingIntent.getActivity(
             this,
@@ -83,7 +86,9 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) savePosition()
+                if (playbackState != Player.STATE_ENDED) return
+                savePosition()
+                if (SleepTimer.endOfChapter(this@PlaybackService)) SleepTimer.clear(this@PlaybackService)
             }
 
             override fun onPlayerError(error: PlaybackException) = savePosition()
@@ -129,6 +134,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun savePosition() {
         val (bookId, index) = parseMediaId(player.currentMediaItem?.mediaId) ?: return
+        if (ShelfStore.get(this, bookId) == null) return // just removed: don't bring its place back
         val ended = player.playbackState == Player.STATE_ENDED
         Progress.saveAudio(this, bookId, index, if (ended) player.duration.coerceAtLeast(0) else player.currentPosition.coerceAtLeast(0))
     }
@@ -140,7 +146,9 @@ class PlaybackService : MediaSessionService() {
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>,
         ): ListenableFuture<MutableList<MediaItem>> =
-            Futures.immediateFuture(mediaItems.map { it.withPlayableUri() }.toMutableList())
+            // Headsets, cars and the lock screen may control playback, but only Folio picks what plays.
+            if (controller.uid != Process.myUid()) Futures.immediateFailedFuture(UnsupportedOperationException("Only Folio can add books"))
+            else Futures.immediateFuture(mediaItems.map { it.withPlayableUri() }.toMutableList())
 
         /** A headphone/car "play" press after the app was closed picks up the last audiobook. */
         override fun onPlaybackResumption(
