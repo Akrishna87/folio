@@ -116,7 +116,17 @@ for p in sorted(d["query"]["pages"], key=lambda p: p.get("index", 0)):
 echo "  export: $(curl -s -o /dev/null -w '%{http_code} %{size_download} bytes %{time_total}s' --max-time 120 'https://ws-export.wmcloud.org/?format=epub-3&lang=en&page=A_Christmas_Carol_(Dickens,_1843)' || true)"
 
 adb wait-for-device
-adb install -r "$APK"
+# Over the version people have now, as an update: this fails if the signing key or version number
+# would stop it installing.
+if curl -sSfL --max-time 120 -o "$OUT/previous.apk" https://github.com/Akrishna87/folio/releases/download/books-latest/Folio.apk; then
+  adb install "$OUT/previous.apk"
+  rm "$OUT/previous.apk"
+  adb install -r "$APK"
+  echo "PASS: installs over the last release"
+else
+  echo "WARNING: couldn't get the last release; installing afresh"
+  adb install -r "$APK"
+fi
 adb shell settings put global hide_error_dialogs 1 || true
 # Skip Android's one-time "Viewing full screen" tip, which the reader would otherwise trigger.
 adb shell settings put secure immersive_mode_confirmations confirmed || true
