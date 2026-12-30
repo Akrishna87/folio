@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android's backup stops at 25 MB, so one downloaded audiobook would stop the shelf, places and
+     notes being backed up at all. Downloads can be fetched again; leave them out. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="external" path="books" />
+    </cloud-backup>
+</data-extraction-rules>
