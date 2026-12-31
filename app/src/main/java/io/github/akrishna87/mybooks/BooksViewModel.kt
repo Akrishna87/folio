@@ -22,6 +22,7 @@ import io.github.akrishna87.mybooks.catalog.Book
 import io.github.akrishna87.mybooks.catalog.Kind
 import io.github.akrishna87.mybooks.catalog.Query
 import io.github.akrishna87.mybooks.catalog.ResultPage
+import io.github.akrishna87.mybooks.catalog.Source
 import io.github.akrishna87.mybooks.catalog.mergeEbooks
 import io.github.akrishna87.mybooks.catalog.formatBytes
 import io.github.akrishna87.mybooks.epub.PageTurn
@@ -545,6 +546,7 @@ class BooksViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: Exception) {
                 android.util.Log.w("Folio", "Couldn't download ${book.id} from $url", e)
+                if (e is Http.NotAnEbook && book.source == Source.STANDARD_EBOOKS) return@launch openGutenbergInstead(book)
                 say(
                     when {
                         e is java.net.UnknownHostException -> "No internet connection"
@@ -560,6 +562,28 @@ class BooksViewModel(app: Application) : AndroidViewModel(app) {
                 fetchJobs.remove(book.id)
             }
         }
+    }
+
+    /**
+     * Standard Ebooks sometimes asks visitors to prove they're human before a download. That's
+     * for a person to answer in a browser, so offer Project Gutenberg's edition instead.
+     */
+    private suspend fun openGutenbergInstead(book: Book) {
+        val other = try {
+            Catalog.gutenbergEdition(book)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        val here = screens.lastOrNull().let { it is Screen.BookPage && it.book.id == book.id }
+        if (other == null || !here) {
+            say("Standard Ebooks wants to check you're human first. Tap the globe on the book's page to get it from their website.")
+            return
+        }
+        say("Standard Ebooks wants to check you're human first, so here's Project Gutenberg's edition")
+        screens[screens.lastIndex] = Screen.BookPage(other)
+        openEbook(other)
     }
 
     fun cancelEbookDownload(id: String) {

@@ -6,6 +6,7 @@ import io.github.akrishna87.mybooks.catalog.ResultPage
 import io.github.akrishna87.mybooks.catalog.Source
 import io.github.akrishna87.mybooks.catalog.StandardEbooks
 import io.github.akrishna87.mybooks.catalog.mergeEbooks
+import io.github.akrishna87.mybooks.catalog.sameBook
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
@@ -56,6 +57,14 @@ class StandardEbooksTest {
     fun description() {
         val html = """<meta content="Free epub ebook download of the Standard Ebooks edition of Pride and Prejudice: A Regency-era novel of manners in which five women try to adjust to their new neighbor, an eligible gentleman." name="description"/>"""
         assertEquals("A Regency-era novel of manners in which five women try to adjust to their new neighbor, an eligible gentleman.", StandardEbooks.parseDescription(html))
+    }
+
+    @Test
+    fun findsTheSameBookInAnotherLibrary() {
+        fun pg(title: String, author: String) = Book("gutenberg:1", Kind.EBOOK, Source.GUTENBERG, title, author, null)
+        val se = StandardEbooks.parseList(list).books[0]
+        assertEquals(true, sameBook(pg("Pride and Prejudice", "Jane Austen"), se))
+        assertEquals(false, sameBook(pg("Emma", "Jane Austen"), se))
     }
 
     @Test

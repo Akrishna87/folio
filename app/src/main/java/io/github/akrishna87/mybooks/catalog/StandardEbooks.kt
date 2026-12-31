@@ -74,6 +74,9 @@ private fun matchKey(b: Book): String {
     return norm(title) + "|" + norm(b.author.substringBefore(',').substringBefore(" and "))
 }
 
+/** Whether two libraries' entries are the same book by the same author. */
+fun sameBook(a: Book, b: Book) = matchKey(a) == matchKey(b)
+
 /**
  * Several libraries' results as one list, best editions first: [pages] are in order of
  * preference (Standard Ebooks, then Project Gutenberg, then Wikisource), and a book an earlier

@@ -12,6 +12,9 @@ object Http {
     /** A download that keeps dropping, even after picking up where it stopped a few times. */
     class DownloadInterrupted(cause: IOException) : IOException("The connection kept dropping", cause)
 
+    /** The library answered with a web page (to check for robots, say) instead of the book. */
+    class NotAnEbook : IOException("The library sent a web page instead of the ebook")
+
     private fun open(url: String, timeoutMs: Int, fromByte: Long = 0): HttpURLConnection {
         var current = url
         repeat(6) {
@@ -107,7 +110,7 @@ object Http {
             val n = java.io.FileInputStream(part).use { it.read(magic) }
             if (n < 2 || magic[0] != 'P'.code.toByte() || magic[1] != 'K'.code.toByte()) {
                 part.delete()
-                throw IOException("The library sent a web page instead of the ebook")
+                throw NotAnEbook()
             }
         }
         if (!part.renameTo(dest)) {

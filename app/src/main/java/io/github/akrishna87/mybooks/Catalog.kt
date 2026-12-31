@@ -11,6 +11,7 @@ import io.github.akrishna87.mybooks.catalog.Source
 import io.github.akrishna87.mybooks.catalog.StandardEbooks
 import io.github.akrishna87.mybooks.catalog.Wikisource
 import io.github.akrishna87.mybooks.catalog.mergeEbooks
+import io.github.akrishna87.mybooks.catalog.sameBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -204,6 +205,15 @@ object Catalog {
      */
     fun ebookFileUrl(book: Book, url: String): String =
         if (book.source == Source.STANDARD_EBOOKS) StandardEbooks.fileFromDownloadPage(Http.get(url, 20_000)) ?: url else url
+
+    /** Project Gutenberg's edition of [book], if it has one. */
+    suspend fun gutenbergEdition(book: Book): Book? = withContext(Dispatchers.IO) {
+        val query = Query("${book.title} ${book.author}")
+        gutenberg(
+            { Gutenberg.parseGutendex(Http.get(Gutenberg.searchUrl(query, 1), 12_000)) },
+            { Gutenberg.parseOpds(Http.get(Gutenberg.opdsSearchUrl(query, 1))) },
+        ).books.firstOrNull { sameBook(it, book) }
+    }
 
     /** Fills in what a search result is missing (its summary). */
     suspend fun ebookDetails(book: Book): Book? = withContext(Dispatchers.IO) {
