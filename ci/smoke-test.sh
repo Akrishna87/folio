@@ -2,11 +2,13 @@
 # Runs inside the Android emulator job against the real catalogs: installs the APK, searches
 # for a book, reads the ebook (checking pages turn), streams the audiobook (checking it keeps
 # playing in the background) and checks both end up on the shelf, with a bookmark and a collection.
-# Usage: smoke-test.sh <apk> <output dir>
+# Given an APK signed with only the old public key too, checks that it can't replace this one.
+# Usage: smoke-test.sh <apk> <output dir> [old key apk]
 set -euo pipefail
 
 APK="$1"
 OUT="$2"
+OLD_KEY="${3:-}"
 PKG=io.github.akrishna87.mybooks
 HERE="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$OUT"
@@ -126,6 +128,11 @@ if curl -sSfL --max-time 120 -o "$OUT/previous.apk" https://github.com/Akrishna8
 else
   echo "WARNING: couldn't get the last release; installing afresh"
   adb install -r "$APK"
+fi
+if [ -f "$OLD_KEY" ]; then
+  said=$(adb install -r "$OLD_KEY" 2>&1) && fail "an APK signed with the old public key still installs over this one"
+  grep -q INSTALL_FAILED_UPDATE_INCOMPATIBLE <<< "$said" || fail "the old-key APK was refused for another reason: $said"
+  echo "PASS: refuses an update signed with the old public key"
 fi
 adb shell settings put global hide_error_dialogs 1 || true
 # Skip Android's one-time "Viewing full screen" tip, which the reader would otherwise trigger.
