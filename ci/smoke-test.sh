@@ -247,7 +247,22 @@ echo "  after turning pages: $PAGEINFO"
 # A chapter of text should fill a sensible number of pages. When pages are sized from a wrong
 # (tiny) screen height, each holds a line or two and a chapter runs to hundreds of pages.
 PAGES=$(echo "$PAGEINFO" | grep -oE '[0-9]+"' | tr -d '"' || true)
-if [ -n "$PAGES" ] && [ "$PAGES" -gt 80 ]; then
+# Standard Ebooks keeps one chapter in each file. When it asks for a human check the app opens
+# Project Gutenberg's edition, whose files hold many chapters (a line per page would be over 1,000).
+MAX_PAGES=80
+adb logcat -d -s Folio > "$OUT/folio-log.txt"
+if grep -q "Couldn't download standardebooks:" "$OUT/folio-log.txt"; then
+  echo "WARNING: Standard Ebooks wouldn't send the book; reading Project Gutenberg's edition"
+  MAX_PAGES=250
+fi
+python3 -c '
+import re,sys,xml.etree.ElementTree as ET
+h=int(sys.argv[2]); b=[]
+for n in ET.parse(sys.argv[1]).iter("node"):
+    x1,y1,x2,y2=map(int,re.findall(r"\d+",n.get("bounds")))
+    if len(n.get("text") or "")>20 and x2>x1 and y2>y1: b.append((y1,y2))
+print("  text on the page runs from %d%% to %d%% of the screen" % (min(y for y,_ in b)*100//h, max(y for _,y in b)*100//h) if b else "  no text on this page")' "$OUT/reader-turned.xml" "$H"
+if [ -n "$PAGES" ] && [ "$PAGES" -gt "$MAX_PAGES" ]; then
   fail "a chapter runs to $PAGES pages: each page holds far too little text"
 fi
 # Tap the middle for the menu, which says which part of the book this is.
